@@ -1,0 +1,67 @@
+{
+  "name": "local-vscode-agent",
+  "displayName": "Local VS Code Agent",
+  "description": "A code-aware AI assistant powered by local/self-hosted LLMs",
+  "version": "0.1.0",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "AI",
+    "Other"
+  ],
+  "activationEvents": [
+    "onCommand:localAgent.ask"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "localAgent.ask",
+        "title": "Local Agent: Ask",
+        "category": "Local Agent"
+      }
+    ],
+    "configuration": {
+      "title": "Local Agent",
+      "properties": {
+        "localAgent.ollama.baseUrl": {
+          "type": "string",
+          "default": "http://localhost:11434",
+          "description": "Base URL for the Ollama API endpoint"
+        },
+        "localAgent.ollama.model": {
+          "type": "string",
+          "default": "deepseek-coder",
+          "description": "Model name to use for inference"
+        },
+        "localAgent.agent.timeout": {
+          "type": "number",
+          "default": 60000,
+          "description": "Request timeout in milliseconds"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run esbuild-base -- --minify",
+    "esbuild-base": "esbuild ./src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --platform=node --target=node16",
+    "esbuild": "npm run esbuild-base -- --sourcemap",
+    "esbuild-watch": "npm run esbuild-base -- --sourcemap --watch",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "pretest": "npm run compile && npm run lint",
+    "lint": "eslint src --ext ts",
+    "test": "node ./out/test/runTest.js"
+  },
+  "devDependencies": {
+    "@types/node": "^18.11.9",
+    "@types/vscode": "^1.75.0",
+    "@typescript-eslint/eslint-plugin": "^5.45.0",
+    "@typescript-eslint/parser": "^5.45.0",
+    "esbuild": "^0.15.13",
+    "eslint": "^8.29.0",
+    "typescript": "^4.9.4"
+  },
+  "dependencies": {}
+}
