@@ -10,10 +10,6 @@
     "AI",
     "Other"
   ],
-  "activationEvents": [
-    "onCommand:localAgent.ask",
-    "onCommand:localAgent.runPocDocsJob"
-  ],
   "main": "./dist/extension.js",
   "contributes": {
     "commands": [

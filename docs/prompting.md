@@ -4,7 +4,7 @@
 
 The agent constructs a prompt with distinct roles. The system and developer instructions are sent as a single system message with explicit section headers, and the request context is sent as a user message:
 
-```
+```text
 [SYSTEM]
 <agent/system.md>
 
@@ -36,7 +36,7 @@ The agent constructs a prompt with distinct roles. The system and developer inst
 
 ### Context Format
 
-```
+```text
 [CONTEXT]
 [SELECTED TEXT]
 <text>

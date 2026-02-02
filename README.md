@@ -23,6 +23,7 @@ The extension uses Ollama's `/api/chat` endpoint for inference.
 ### Installation
 
 1. **Install Ollama**:
+
    ```bash
    # From https://ollama.ai
    # Then pull a model:
@@ -49,7 +50,7 @@ The extension uses Ollama's `/api/chat` endpoint for inference.
 
 ## Architecture
 
-```
+```text
 VS Code UI (Webview)
         ↓
 Extension (Command Handler, Context Builder)
