@@ -9,10 +9,12 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { AgentClient } from './agentClient';
 import { ContextBuilder } from './contextBuilder';
+import { JobRunner } from './jobRunner';
 
 let outputChannel: vscode.OutputChannel;
 let agentClient: AgentClient;
 let contextBuilder: ContextBuilder;
+let jobRunner: JobRunner;
 let chatPanel: vscode.WebviewPanel | undefined;
 
 export async function activate(context: vscode.ExtensionContext) {
@@ -23,10 +25,14 @@ export async function activate(context: vscode.ExtensionContext) {
   // Initialize agent components
   agentClient = createAgentClient();
   contextBuilder = new ContextBuilder();
+  jobRunner = new JobRunner();
 
   // Register commands
   const askDisposable = vscode.commands.registerCommand('localAgent.ask', handleAskCommand);
   context.subscriptions.push(askDisposable);
+
+  const jobDisposable = vscode.commands.registerCommand('localAgent.runPocDocsJob', handleRunPocJobCommand);
+  context.subscriptions.push(jobDisposable);
 
   // Listen for configuration changes
   context.subscriptions.push(
@@ -39,6 +45,7 @@ export async function activate(context: vscode.ExtensionContext) {
   );
 
   outputChannel.appendLine('Ready to chat. Run "Local Agent: Ask" to start.');
+  outputChannel.appendLine('POC Job available: "Local Agent: Run POC Job (Docs Pack)"');
 }
 
 export function deactivate() {
@@ -89,7 +96,7 @@ function createChatPanel(): vscode.WebviewPanel {
   );
 
   // Set webview HTML
-  panel.webview.html = getWebviewContent();
+  panel.webview.html = getWebviewContent(panel.webview);
 
   // Handle messages from webview
   panel.webview.onDidReceiveMessage(
@@ -112,9 +119,17 @@ function createChatPanel(): vscode.WebviewPanel {
  * Handle messages from the webview (chat input).
  */
 async function handleWebviewMessage(message: any, panel: vscode.WebviewPanel) {
+  if (!message || typeof message !== 'object' || typeof message.command !== 'string') {
+    return;
+  }
+
   if (message.command === 'sendMessage') {
+    if (typeof message.text !== 'string') {
+      return;
+    }
+
     const userRequest = message.text;
-    outputChannel.appendLine(`User: ${userRequest}`);
+    outputChannel.appendLine(`User request length: ${userRequest.length} chars`);
 
     try {
       // Build context
@@ -124,8 +139,13 @@ async function handleWebviewMessage(message: any, panel: vscode.WebviewPanel) {
       const agentInstructions = await loadAgentInstructions();
 
       // Format prompt
-      const prompt = contextBuilder.formatPrompt(context, agentInstructions);
-      outputChannel.appendLine(`Prompt length: ${prompt.length} chars`);
+      const formatted = contextBuilder.formatPrompt(context, agentInstructions);
+      outputChannel.appendLine(
+        `Prompt lengths - system: ${formatted.system.length} chars, user: ${formatted.user.length} chars`
+      );
+      outputChannel.appendLine(
+        `Context metadata - selected: ${context.selectedText?.length ?? 0} chars, active file: ${context.activeFilePath ?? 'none'}, preview: ${context.activeFileContent?.length ?? 0} chars`
+      );
 
       // Show loading state
       panel.webview.postMessage({
@@ -134,8 +154,11 @@ async function handleWebviewMessage(message: any, panel: vscode.WebviewPanel) {
       });
 
       // Send to Ollama
-      const response = await agentClient.ask(prompt);
-      outputChannel.appendLine(`Response: ${response.substring(0, 200)}...`);
+      const response = await agentClient.askChat([
+        { role: 'system', content: formatted.system },
+        { role: 'user', content: formatted.user },
+      ]);
+      outputChannel.appendLine(`Response length: ${response.length} chars`);
 
       // Send response back to webview
       panel.webview.postMessage({
@@ -162,37 +185,147 @@ async function handleWebviewMessage(message: any, panel: vscode.WebviewPanel) {
 }
 
 /**
+ * Handle the "Local Agent: Run POC Job (Docs Pack)" command.
+ */
+async function handleRunPocJobCommand() {
+  const workspaceFolders = vscode.workspace.workspaceFolders;
+  if (!workspaceFolders || workspaceFolders.length === 0) {
+    vscode.window.showErrorMessage('No workspace folder open');
+    return;
+  }
+
+  const workspaceFolder = workspaceFolders[0];
+  outputChannel.appendLine('POC Job: Starting documentation pack generation');
+
+  try {
+    // Collect context
+    outputChannel.appendLine('POC Job: Collecting repository context...');
+    const { context: repoContext, truncated } = await jobRunner.collectJobContext(workspaceFolder);
+    outputChannel.appendLine(
+      `POC Job: Context collected (${Buffer.byteLength(repoContext, 'utf8')} bytes, truncated: ${truncated})`
+    );
+
+    // Load agent instructions
+    const agentInstructions = await loadAgentInstructions();
+    const systemPrompt = `[SYSTEM]\n${agentInstructions.system}\n\n[DEVELOPER]\n${agentInstructions.developer}`.trim();
+
+    // Create job spec
+    const userPrompt = jobRunner.createJobSpec(repoContext);
+    outputChannel.appendLine(`POC Job: Job spec created (${userPrompt.length} chars)`);
+
+    // Show progress
+    await vscode.window.withProgress(
+      {
+        location: vscode.ProgressLocation.Notification,
+        title: 'Running POC documentation job...',
+        cancellable: false,
+      },
+      async (progress) => {
+        progress.report({ increment: 0 });
+
+        // Call Ollama
+        outputChannel.appendLine('POC Job: Calling Ollama /api/chat...');
+        const response = await agentClient.askChat([
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ]);
+        outputChannel.appendLine(`POC Job: Response received (${response.length} chars)`);
+        progress.report({ increment: 50 });
+
+        // Parse JSON
+        outputChannel.appendLine('POC Job: Parsing JSON response...');
+        let jobOutput: any;
+        try {
+          jobOutput = JSON.parse(response);
+        } catch (parseError) {
+          throw new Error(`Failed to parse LLM response as JSON: ${parseError}`);
+        }
+
+        // Validate
+        const validation = jobRunner.validateJobOutput(jobOutput);
+        if (!validation.valid) {
+          throw new Error(`Job output validation failed: ${validation.error}`);
+        }
+        outputChannel.appendLine(`POC Job: Validation passed. Summary: ${jobOutput.summary}`);
+        progress.report({ increment: 25 });
+
+        // Confirm and write
+        const filesToWrite = jobOutput.files as any[];
+        const confirmed = await jobRunner.confirmFileWrite(filesToWrite);
+        if (!confirmed) {
+          outputChannel.appendLine('POC Job: Cancelled by user');
+          vscode.window.showInformationMessage('POC job cancelled');
+          return;
+        }
+
+        const written = await jobRunner.writeFiles(workspaceFolder, filesToWrite);
+        outputChannel.appendLine(`POC Job: Wrote ${written.length} files: ${written.join(', ')}`);
+        progress.report({ increment: 25 });
+
+        // Show summary
+        vscode.window.showInformationMessage(`POC job complete! Generated ${written.length} files.\n\n${jobOutput.summary}`);
+      }
+    );
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    outputChannel.appendLine(`POC Job Error: ${errorMessage}`);
+    vscode.window.showErrorMessage(`POC job failed: ${errorMessage}`);
+  }
+}
+
+/**
  * Load agent instructions from /agent directory.
  */
-async function loadAgentInstructions(): Promise<string> {
+async function loadAgentInstructions(): Promise<{ system: string; developer: string }> {
   const workspaceFolders = vscode.workspace.workspaceFolders;
-  if (!workspaceFolders) {
-    return '';
+  if (!workspaceFolders || workspaceFolders.length === 0) {
+    return { system: '', developer: '' };
   }
 
-  const agentDir = path.join(workspaceFolders[0].uri.fsPath, 'agent');
-  if (!fs.existsSync(agentDir)) {
-    return '';
+  const agentDir = getAgentDirectory(workspaceFolders);
+  if (!agentDir || !fs.existsSync(agentDir)) {
+    return { system: '', developer: '' };
   }
 
-  let instructions = '';
-  const files = ['system.md', 'coding.md', 'security.md', 'tools.md'];
+  const systemFile = path.join(agentDir, 'system.md');
+  const system = fs.existsSync(systemFile) ? fs.readFileSync(systemFile, 'utf-8').trim() : '';
 
-  for (const file of files) {
+  const developerParts: string[] = [];
+  const developerFiles = ['coding.md', 'security.md', 'tools.md'];
+  for (const file of developerFiles) {
     const filePath = path.join(agentDir, file);
     if (fs.existsSync(filePath)) {
-      const content = fs.readFileSync(filePath, 'utf-8');
-      instructions += content + '\n\n';
+      const content = fs.readFileSync(filePath, 'utf-8').trim();
+      if (content.length > 0) {
+        developerParts.push(content);
+      }
     }
   }
 
-  return instructions.trim();
+  return { system, developer: developerParts.join('\n\n') };
+}
+
+function getAgentDirectory(workspaceFolders: readonly vscode.WorkspaceFolder[]): string | undefined {
+  const activeEditor = vscode.window.activeTextEditor;
+  const activeUri = activeEditor?.document.uri;
+
+  if (activeUri) {
+    const owningFolder = vscode.workspace.getWorkspaceFolder(activeUri);
+    if (owningFolder) {
+      return path.join(owningFolder.uri.fsPath, 'agent');
+    }
+  }
+
+  return path.join(workspaceFolders[0].uri.fsPath, 'agent');
 }
 
 /**
  * Generate the HTML content for the chat webview.
  */
-function getWebviewContent(): string {
+function getWebviewContent(webview: vscode.Webview): string {
+  const nonce = getNonce();
+  const csp = `default-src 'none'; img-src ${webview.cspSource} data:; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';`;
+
   return `
     <!DOCTYPE html>
     <html lang="en">
@@ -200,7 +333,8 @@ function getWebviewContent(): string {
       <meta charset="UTF-8">
       <meta name="viewport" content="width=device-width, initial-scale=1.0">
       <title>Local Agent Chat</title>
-      <style>
+      <meta http-equiv="Content-Security-Policy" content="${csp}">
+      <style nonce="${nonce}">
         * {
           margin: 0;
           padding: 0;
@@ -260,6 +394,14 @@ function getWebviewContent(): string {
           border-radius: 3px;
           font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', 'Consolas', monospace;
           font-size: 0.9em;
+        }
+
+        .message pre {
+          background-color: var(--vscode-editor-background);
+          padding: 8px;
+          border-radius: 4px;
+          overflow-x: auto;
+          margin: 8px 0;
         }
 
         .loading {
@@ -335,7 +477,7 @@ function getWebviewContent(): string {
         <button id="send-button">Send</button>
       </div>
 
-      <script>
+      <script nonce="${nonce}">
         const vscode = acquireVsCodeApi();
         const chatContainer = document.getElementById('chat-container');
         const messageInput = document.getElementById('message-input');
@@ -345,24 +487,65 @@ function getWebviewContent(): string {
         function addMessageToUI(role, content) {
           const messageEl = document.createElement('div');
           messageEl.className = \`message \${role}\`;
-          
-          // Simple markdown-like formatting
-          let formattedContent = content
-            .replace(/\`\`\`([^\\n]*)\n(.*?)\`\`\`/gs, (match, lang, code) => {
-              return \`<pre style="background-color: var(--vscode-editor-background); padding: 8px; border-radius: 4px; overflow-x: auto;"><code>\${escapeHtml(code)}</code></pre>\`;
-            })
-            .replace(/\`([^\`]+)\`/g, '<code>$1</code>')
-            .replace(/\\n/g, '<br>');
-          
-          messageEl.innerHTML = formattedContent;
+
+          renderMessageContent(content, messageEl);
           chatContainer.appendChild(messageEl);
           chatContainer.scrollTop = chatContainer.scrollHeight;
         }
 
-        function escapeHtml(text) {
-          const div = document.createElement('div');
-          div.textContent = text;
-          return div.innerHTML;
+        function renderMessageContent(content, container) {
+          const codeBlockPattern = /\`\`\`([^\\n]*)\n([\\s\\S]*?)\`\`\`/g;
+          let lastIndex = 0;
+          let match;
+
+          while ((match = codeBlockPattern.exec(content)) !== null) {
+            const textBefore = content.slice(lastIndex, match.index);
+            appendTextWithInlineCode(textBefore, container);
+
+            const codeText = match[2];
+            const pre = document.createElement('pre');
+            const code = document.createElement('code');
+            code.textContent = codeText;
+            pre.appendChild(code);
+            container.appendChild(pre);
+
+            lastIndex = match.index + match[0].length;
+          }
+
+          const remainingText = content.slice(lastIndex);
+          appendTextWithInlineCode(remainingText, container);
+        }
+
+        function appendTextWithInlineCode(text, container) {
+          const inlineCodePattern = /\`([^\`]+)\`/g;
+          let lastIndex = 0;
+          let match;
+
+          while ((match = inlineCodePattern.exec(text)) !== null) {
+            const textBefore = text.slice(lastIndex, match.index);
+            appendTextWithLineBreaks(textBefore, container);
+
+            const code = document.createElement('code');
+            code.textContent = match[1];
+            container.appendChild(code);
+
+            lastIndex = match.index + match[0].length;
+          }
+
+          const remainingText = text.slice(lastIndex);
+          appendTextWithLineBreaks(remainingText, container);
+        }
+
+        function appendTextWithLineBreaks(text, container) {
+          const lines = text.split('\\n');
+          lines.forEach((line, index) => {
+            if (line.length > 0) {
+              container.appendChild(document.createTextNode(line));
+            }
+            if (index < lines.length - 1) {
+              container.appendChild(document.createElement('br'));
+            }
+          });
         }
 
         function setLoading(loading) {
@@ -428,4 +611,13 @@ function getWebviewContent(): string {
     </body>
     </html>
   `;
+}
+
+function getNonce(): string {
+  let text = '';
+  const possible = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  for (let i = 0; i < 32; i += 1) {
+    text += possible.charAt(Math.floor(Math.random() * possible.length));
+  }
+  return text;
 }

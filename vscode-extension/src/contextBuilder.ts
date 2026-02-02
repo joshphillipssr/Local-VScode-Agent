@@ -8,7 +8,6 @@
  */
 
 import * as vscode from 'vscode';
-import * as fs from 'fs';
 import * as path from 'path';
 
 export interface Context {
@@ -40,39 +39,36 @@ export class ContextBuilder {
   /**
    * Format context into a structured prompt envelope.
    */
-  formatPrompt(context: Context, agentInstructions: string): string {
-    let prompt = '';
+  formatPrompt(
+    context: Context,
+    instructions: { system: string; developer: string }
+  ): { system: string; user: string } {
+    const system = `[SYSTEM]\n${instructions.system}\n\n[DEVELOPER]\n${instructions.developer}`.trim();
 
-    // System instructions
-    prompt += agentInstructions;
-    prompt += '\n\n';
-
-    // Context
-    prompt += '--- CONTEXT ---\n';
+    let user = '[CONTEXT]\n';
 
     if (context.selectedText) {
-      prompt += '[SELECTED TEXT]\n';
-      prompt += context.selectedText;
-      prompt += '\n\n';
+      user += '[SELECTED TEXT]\n';
+      user += context.selectedText;
+      user += '\n\n';
     }
 
     if (context.activeFilePath) {
-      prompt += '[ACTIVE FILE]\n';
-      prompt += context.activeFilePath;
-      prompt += '\n';
+      user += '[ACTIVE FILE]\n';
+      user += context.activeFilePath;
+      user += '\n\n';
     }
 
     if (context.activeFileContent) {
-      prompt += '[FILE CONTENT PREVIEW]\n';
-      prompt += context.activeFileContent;
-      prompt += '\n';
+      user += '[FILE CONTENT PREVIEW]\n';
+      user += context.activeFileContent;
+      user += '\n\n';
     }
 
-    // User request
-    prompt += '\n--- REQUEST ---\n';
-    prompt += context.userRequest;
+    user += '[USER]\n';
+    user += context.userRequest;
 
-    return prompt;
+    return { system, user };
   }
 
   /**
@@ -131,7 +127,7 @@ export class ContextBuilder {
       for (const line of lines) {
         const lineBytes = Buffer.byteLength(line + '\n', 'utf8');
         if (byteCount + lineBytes > this.maxContentBytes) {
-          result += '\n...(truncated)';
+          result += '\n…(truncated)';
           break;
         }
         result += line + '\n';

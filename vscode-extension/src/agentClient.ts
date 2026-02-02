@@ -5,9 +5,14 @@
  * Implements request formatting, response parsing, and error handling.
  */
 
-export interface OllamaRequest {
+export interface OllamaChatMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+export interface OllamaChatRequest {
   model: string;
-  prompt: string;
+  messages: OllamaChatMessage[];
   stream?: boolean;
   options?: {
     num_predict?: number;
@@ -17,10 +22,13 @@ export interface OllamaRequest {
   };
 }
 
-export interface OllamaResponse {
+export interface OllamaChatResponse {
   model: string;
   created_at: string;
-  response: string;
+  message: {
+    role: 'assistant';
+    content: string;
+  };
   done: boolean;
   total_duration?: number;
   load_duration?: number;
@@ -47,12 +55,12 @@ export class AgentClient {
   }
 
   /**
-   * Send a prompt to Ollama and get a response.
+   * Send chat messages to Ollama and get a response.
    */
-  async ask(prompt: string): Promise<string> {
-    const request: OllamaRequest = {
+  async askChat(messages: OllamaChatMessage[]): Promise<string> {
+    const request: OllamaChatRequest = {
       model: this.config.model,
-      prompt,
+      messages,
       stream: false,
       options: {
         num_predict: 1024,
@@ -63,15 +71,19 @@ export class AgentClient {
     };
 
     const response = await this.makeRequest(request);
-    return response.response.trim();
+    if (!response.message || typeof response.message.content !== 'string') {
+      throw new Error('Malformed response from Ollama: missing message.content');
+    }
+
+    return response.message.content.trim();
   }
 
   /**
    * Make an HTTP request to the Ollama endpoint.
    * Throws an error if the request fails.
    */
-  private async makeRequest(request: OllamaRequest): Promise<OllamaResponse> {
-    const url = `${this.config.baseUrl}/api/generate`;
+  private async makeRequest(request: OllamaChatRequest): Promise<OllamaChatResponse> {
+    const url = `${this.config.baseUrl}/api/chat`;
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), this.config.timeout);
 
@@ -93,8 +105,12 @@ export class AgentClient {
         );
       }
 
-      const data = (await response.json()) as OllamaResponse;
-      return data;
+      const text = await response.text();
+      try {
+        return JSON.parse(text) as OllamaChatResponse;
+      } catch (parseError) {
+        throw new Error('Malformed JSON response from Ollama');
+      }
     } catch (error) {
       clearTimeout(timeoutId);
 

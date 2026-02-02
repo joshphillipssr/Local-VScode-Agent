@@ -14,9 +14,11 @@ A **code-aware AI assistant** that runs inside VS Code, powered by local or self
 
 ### Prerequisites
 
-- VS Code 1.75+
+- VS Code 1.90+
 - [Ollama](https://ollama.ai) installed and running
 - A supported model (e.g., `deepseek-coder`, `qwen2.5-coder`)
+
+The extension uses Ollama's `/api/chat` endpoint for inference.
 
 ### Installation
 

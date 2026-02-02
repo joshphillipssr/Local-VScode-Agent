@@ -2,29 +2,27 @@
 
 ## Prompt Envelope
 
-The agent constructs a prompt with distinct roles:
+The agent constructs a prompt with distinct roles. The system and developer instructions are sent as a single system message with explicit section headers, and the request context is sent as a user message:
 
 ```
-[SYSTEM ROLE]
-- Agent identity and constraints
-- Loaded from agent/system.md
-- Immutable for a session
+[SYSTEM]
+<agent/system.md>
 
-[DEVELOPER ROLE]
-- Repository-specific rules and conventions
-- Loaded from agent/*.md (concatenated)
-- Code style, architecture patterns
-- Custom guardrails and tool rules
+[DEVELOPER]
+<agent/coding.md + agent/security.md + agent/tools.md>
 
-[CONTEXT ROLE]
-- Dynamic per-request information
-- Active file path
-- Selected text (if any)
-- Bounded file content (size-capped)
-- Workspace summary (if applicable)
+[CONTEXT]
+[SELECTED TEXT]
+<text>
 
-[USER ROLE]
-- The actual user request/question
+[ACTIVE FILE]
+<path>
+
+[FILE CONTENT PREVIEW]
+<content preview>
+
+[USER]
+<user request>
 ```
 
 ## Context Building Rules
@@ -39,16 +37,17 @@ The agent constructs a prompt with distinct roles:
 ### Context Format
 
 ```
+[CONTEXT]
 [SELECTED TEXT]
 <text>
 
 [ACTIVE FILE]
 <path>
 
-[FILE CONTENT (BOUNDED)]
+[FILE CONTENT PREVIEW]
 <content preview>
 
-[REQUEST]
+[USER]
 <user message>
 ```
 
@@ -57,10 +56,10 @@ The agent constructs a prompt with distinct roles:
 The agent loads instructions in this order:
 
 1. Load `agent/system.md` → System role
-2. Load all files in `agent/` (system.md, coding.md, security.md, tools.md) → Developer role
+2. Load `agent/coding.md`, `agent/security.md`, `agent/tools.md` → Developer role (concatenated, omit missing/empty)
 3. Build dynamic context → Context role
 4. Append user request → User role
-5. Send combined prompt to LLM
+5. Send as chat messages: one system message containing `[SYSTEM]` + `[DEVELOPER]`, and one user message containing `[CONTEXT]` + `[USER]`
 
 ## Safety & Guardrails (Phase 1)
 

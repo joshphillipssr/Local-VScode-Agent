@@ -4,14 +4,15 @@
   "description": "A code-aware AI assistant powered by local/self-hosted LLMs",
   "version": "0.1.0",
   "engines": {
-    "vscode": "^1.75.0"
+    "vscode": "^1.90.0"
   },
   "categories": [
     "AI",
     "Other"
   ],
   "activationEvents": [
-    "onCommand:localAgent.ask"
+    "onCommand:localAgent.ask",
+    "onCommand:localAgent.runPocDocsJob"
   ],
   "main": "./dist/extension.js",
   "contributes": {
@@ -19,6 +20,11 @@
       {
         "command": "localAgent.ask",
         "title": "Local Agent: Ask",
+        "category": "Local Agent"
+      },
+      {
+        "command": "localAgent.runPocDocsJob",
+        "title": "Local Agent: Run POC Job (Docs Pack)",
         "category": "Local Agent"
       }
     ],
@@ -45,7 +51,7 @@
   },
   "scripts": {
     "vscode:prepublish": "npm run esbuild-base -- --minify",
-    "esbuild-base": "esbuild ./src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --platform=node --target=node16",
+    "esbuild-base": "esbuild ./src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --platform=node --target=node18",
     "esbuild": "npm run esbuild-base -- --sourcemap",
     "esbuild-watch": "npm run esbuild-base -- --sourcemap --watch",
     "compile": "tsc -p ./",
