@@ -1,4 +1,3 @@
-
 # Local VS Code Agent – Gameplan
 
 ## Purpose
@@ -138,6 +137,26 @@ local-vscode-agent/
 
 ---
 
+## Proof of Concept Using an Existing Extension
+
+To validate objectives quickly (offload long jobs to local LLM + reduce babysitting), start with an existing VS Code extension as the “front-end” while the custom extension matures.
+
+### Recommended: Continue.dev (POC)
+
+- Use Continue.dev as the chat/edit UI and basic orchestration.
+- Point Continue.dev at a local Ollama model for the primary work.
+- Store repo-level behavior rules in `/agent/*.md` and reference them from Continue “rules”.
+
+**POC deliverable:** one repeatable job (e.g., “Docs Pack”) that produces tangible repo artifacts under `/docs` with minimal manual steering.
+
+### Why this helps
+
+- Fast validation of the local-LLM workflow and ergonomics.
+- Lets us compare quality/latency across models before building deeper automation.
+- Keeps the custom extension focused on durable primitives (prompt envelope, controls, tool gating).
+
+---
+
 ## Tooling (Deferred)
 
 Planned tools:
@@ -173,6 +192,8 @@ All tool execution gated by user approval.
 
 1. Create GitHub repo
 2. Commit this document
-3. Flesh out `/agent/*.md`
-4. Select VS Code extension approach (reuse vs custom)
-5. Wire Ollama endpoint
+3. Configure Continue.dev to use Ollama for a POC job (local-first)
+4. Flesh out `/agent/*.md` (system + developer rules)
+5. Run a POC “job” and capture results/lessons learned in `/docs`
+6. Select VS Code extension approach (reuse vs custom deeper build)
+7. Wire/extend the custom extension for “job mode” (guarded writes, later tools)

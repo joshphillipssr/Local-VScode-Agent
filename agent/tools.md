@@ -7,21 +7,25 @@
 ## Planned Tools (Phase 2+)
 
 ### read_file
+
 - **Purpose**: Read file contents
 - **User Approval**: Optional (for large files, will ask first)
 - **Limits**: Max 8KB per read, cached per session
 
 ### write_file
+
 - **Purpose**: Create or modify files
 - **User Approval**: Required (always show diff first)
 - **Limits**: One file per request, validated against repo structure
 
 ### git_diff
+
 - **Purpose**: Show git diffs
 - **User Approval**: None required (read-only)
 - **Limits**: Max 50KB per diff
 
 ### run_shell
+
 - **Purpose**: Execute shell commands (git, build, test)
 - **User Approval**: Required (always show command first)
 - **Limits**: Allowlist of safe commands only (git, npm, cargo, etc.)
